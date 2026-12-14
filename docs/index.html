@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Film Club Voting API — документация</title>
+  <link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5/swagger-ui.css" />
+  <style>
+    :root { --bar-bg: #1f2933; --bar-fg: #f5f7fa; --accent: #3e8ed0; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+    .topbar { background: var(--bar-bg); color: var(--bar-fg); padding: 12px 20px;
+              display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+    .topbar h1 { font-size: 18px; margin: 0; flex: 1 1 220px; }
+    .server-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .server-form label { font-size: 13px; opacity: .85; }
+    .server-form input { min-width: 250px; padding: 6px 10px; border-radius: 6px;
+                         border: 1px solid #52606d; font-size: 14px; }
+    .server-form button { padding: 6px 12px; border: 0; border-radius: 6px;
+                          background: var(--accent); color: #fff; font-size: 14px; cursor: pointer; }
+    .server-form button.secondary { background: #52606d; }
+    .status { margin: 0; padding: 8px 20px; font-size: 13px; background: #eef2f6;
+              border-bottom: 1px solid #d9e2ec; }
+    .status.ok { background: #e3f9e5; }
+    .status.warn { background: #fffbea; }
+    .status.error { background: #ffe3e3; }
+    #swagger-ui { max-width: 1200px; margin: 0 auto; padding: 0 12px 40px; }
+    .swagger-ui .topbar { display: none; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <h1>🎬 Film Club Voting API</h1>
+    <form class="server-form" id="server-form">
+      <label for="server-url">Адрес сервера</label>
+      <input id="server-url" type="text" spellcheck="false" placeholder="http://localhost:8000" />
+      <button type="submit">Применить</button>
+      <button type="button" class="secondary" id="ping">Проверить</button>
+    </form>
+  </header>
+  <p class="status" id="status">Загрузка спецификации…</p>
+  <main id="swagger-ui"></main>
+  <noscript>Для просмотра документации включите JavaScript.</noscript>
+
+  <script src="https://unpkg.com/swagger-ui-dist@5/swagger-ui-bundle.js" crossorigin="anonymous"></script>
+  <script>
+  (function () {
+    "use strict";
+
+    var STORAGE_KEY = "filmclub.serverUrl";
+    var DEFAULT_URL = "http://localhost:8000";
+    var SPEC_URL = "./openapi.json"; // относительный путь: работает и локально, и на Pages в /<repo>/
+
+    var input = document.getElementById("server-url");
+    var statusEl = document.getElementById("status");
+    var baseSpec = null;
+
+    function setStatus(text, kind) {
+      statusEl.textContent = text;
+      statusEl.className = "status" + (kind ? " " + kind : "");
+    }
+
+    function readSaved() {
+      try { return localStorage.getItem(STORAGE_KEY) || DEFAULT_URL; } catch (e) { return DEFAULT_URL; }
+    }
+
+    function save(value) {
+      try { localStorage.setItem(STORAGE_KEY, value); } catch (e) { /* приватный режим */ }
+    }
+
+    function normalize(value) {
+      var url = new URL(value.trim());
+      if (url.protocol !== "http:" && url.protocol !== "https:") {
+        throw new Error("адрес должен начинаться с http:// или https://");
+      }
+      return (url.origin + url.pathname).replace(/\/+$/, "");
+    }
+
+    function isLoopback(value) {
+      try {
+        return ["localhost", "127.0.0.1", "[::1]"].indexOf(new URL(value).hostname) !== -1;
+      } catch (e) { return false; }
+    }
+
+    function render(serverUrl) {
+      var spec = JSON.parse(JSON.stringify(baseSpec));
+      spec.servers = [{ url: serverUrl, description: "Сервер, выбранный на странице" }];
+      document.getElementById("swagger-ui").innerHTML = "";
+      SwaggerUIBundle({
+        spec: spec,
+        dom_id: "#swagger-ui",
+        deepLinking: true,
+        tryItOutEnabled: true,
+        displayRequestDuration: true,
+        filter: true,
+        docExpansion: "list",
+        defaultModelsExpandDepth: 1,
+        presets: [SwaggerUIBundle.presets.apis],
+        plugins: [SwaggerUIBundle.plugins.DownloadLink],
+        layout: "BaseLayout"
+      });
+
+      var hint = "Документация загружена. Try it out обращается к " + serverUrl + ".";
+      var kind = "ok";
+      if (location.protocol === "https:" && serverUrl.indexOf("http:") === 0 && !isLoopback(serverUrl)) {
+        hint += " Внимание: страница по HTTPS, сервер по HTTP — браузер заблокирует запросы (mixed content).";
+        kind = "warn";
+      }
+      setStatus(hint, kind);
+    }
+
+    function ping(serverUrl) {
+      setStatus("Проверяю " + serverUrl + "/health …");
+      fetch(serverUrl + "/health", { cache: "no-store" })
+        .then(function (resp) {
+          if (!resp.ok) { throw new Error("HTTP " + resp.status); }
+          return resp.json();
+        })
+        .then(function (body) { setStatus("Сервер доступен: " + JSON.stringify(body), "ok"); })
+        .catch(function (e) {
+          setStatus("Сервер недоступен (" + e.message + "). Запустите контейнер сервера и повторите.", "error");
+        });
+    }
+
+    document.getElementById("server-form").addEventListener("submit", function (event) {
+      event.preventDefault();
+      try {
+        var value = normalize(input.value);
+        input.value = value;
+        save(value);
+        if (baseSpec) { render(value); }
+      } catch (e) { setStatus("Некорректный адрес: " + e.message, "error"); }
+    });
+
+    document.getElementById("ping").addEventListener("click", function () {
+      try { ping(normalize(input.value)); }
+      catch (e) { setStatus("Некорректный адрес: " + e.message, "error"); }
+    });
+
+    input.value = readSaved();
+    fetch(SPEC_URL, { cache: "no-cache" })
+      .then(function (resp) {
+        if (!resp.ok) { throw new Error("HTTP " + resp.status); }
+        return resp.json();
+      })
+      .then(function (spec) { baseSpec = spec; render(normalize(input.value)); })
+      .catch(function (e) {
+        setStatus(
+          "Не удалось загрузить " + SPEC_URL + " (" + e.message + "). " +
+          "Сгенерируйте схему: python scripts/export_openapi.py, " +
+          "и откройте страницу через: python -m http.server 8080 --directory docs",
+          "error"
+        );
+      });
+  })();
+  </script>
+</body>
+</html>
