@@ -1,0 +1,129 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:        # ручной перезапуск, если деплой нужно повторить
+
+permissions:
+  contents: read            # базовый минимум; job ниже расширяют права точечно
+
+# Деплой не отменяем на середине: Pages должен завершить публикацию
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  PYTHON_VERSION: "3.12"
+
+jobs:
+  docker:
+    name: Docker-образ → ghcr.io
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write       # публикация в GHCR через встроенный GITHUB_TOKEN
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Имя образа в нижнем регистре
+        id: image
+        run: echo "name=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Теги и OCI-метки
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ steps.image.outputs.name }}
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=ref,event=branch
+            type=sha,format=short,prefix=sha-
+
+      - name: Вход в ghcr.io
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Сборка и публикация
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          provenance: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Сводка публикации
+        env:
+          IMAGE: ${{ steps.image.outputs.name }}
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          {
+            echo "### Образ опубликован"
+            echo '```'
+            echo "$TAGS"
+            echo '```'
+            echo "Скачивание: \`docker pull $IMAGE:latest\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  pages:
+    name: Документация → GitHub Pages
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write          # публикация сайта
+      id-token: write       # OIDC-токен для deploy-pages
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+
+      - name: Установка зависимостей
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Генерация OpenAPI из актуального кода
+        run: python scripts/export_openapi.py
+
+      - name: Проверка содержимого артефакта
+        run: |
+          test -f docs/index.html
+          test -f docs/openapi.json
+          ls -la docs
+
+      - uses: actions/configure-pages@v5
+
+      - name: Загрузка артефакта Pages
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs        # публикуем ТОЛЬКО каталог документации
+
+      - name: Публикация сайта
+        id: deployment
+        uses: actions/deploy-pages@v4
+
+      - name: Сводка публикации
+        env:
+          PAGE_URL: ${{ steps.deployment.outputs.page_url }}
+        run: |
+          {
+            echo "### Документация опубликована"
+            echo "$PAGE_URL"
+          } >> "$GITHUB_STEP_SUMMARY"
