@@ -1,0 +1,145 @@
+name: CI
+
+on:
+  pull_request:          # любой PR: opened / synchronize / reopened
+  workflow_dispatch:     # ручной запуск для отладки
+
+# Минимальные привилегии: CI только читает код, ничего не публикует
+permissions:
+  contents: read
+
+# Новый push в тот же PR отменяет устаревший прогон — экономим минуты
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_VERSION: "3.12"   # совпадает с python:3.12-slim в Dockerfile
+
+jobs:
+  lint:
+    name: Линтер (Ruff)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+
+      - name: Установка зависимостей
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+
+      - name: Проверка стиля и потенциальных ошибок
+        run: ruff check . --output-format=github
+
+  tests:
+    name: Тесты (pytest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+
+      - name: Установка зависимостей
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+
+      - name: Прогон тестов с покрытием
+        # -vv перебивает addopts="-q" из pyproject: в логе CI нужны имена сценариев
+        run: >-
+          pytest -vv
+          --cov=app
+          --cov-report=term-missing
+          --cov-report=xml:coverage.xml
+          --junitxml=pytest-report.xml
+
+      - name: Сводка покрытия на странице запуска
+        if: always()
+        run: |
+          {
+            echo "### Покрытие тестами"
+            echo '```'
+            coverage report || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Загрузка отчётов
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports
+          path: |
+            coverage.xml
+            pytest-report.xml
+          retention-days: 7
+          if-no-files-found: ignore
+
+  openapi:
+    name: OpenAPI актуален
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+
+      - name: Установка зависимостей
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+
+      - name: Схема в docs/ соответствует коду
+        run: python scripts/export_openapi.py --check
+
+  docker-build:
+    name: Сборка Docker-образа
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Сборка без публикации
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false          # на PR ничего не публикуем
+          load: true           # загружаем образ в демон раннера для smoke-теста
+          tags: film-club-voting:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Smoke-тест контейнера
+        run: |
+          docker run -d --name api -p 8000:8000 film-club-voting:ci
+          ok=0
+          for _ in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:8000/health; then ok=1; break; fi
+            sleep 1
+          done
+          echo "--- логи контейнера ---"
+          docker logs api
+          test "$ok" = "1"
+
+      - name: Очистка
+        if: always()
+        run: docker rm -f api || true

@@ -6,7 +6,13 @@ target-version = "py314"
 select = ["E", "F", "I", "UP", "B"]
 
 [tool.ruff.lint.flake8-bugbear]
-extend-immutable-calls = ["fastapi.Depends", "fastapi.Query", "fastapi.Path", "fastapi.Body"]
+extend-immutable-calls = [
+    "fastapi.Depends", 
+    "fastapi.Query", 
+    "fastapi.Path", 
+    "fastapi.Body",
+    "fastapi.Header",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
