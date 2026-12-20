@@ -22,9 +22,6 @@ def utcnow() -> datetime:
     return datetime.now(UTC).replace(tzinfo=None)
 
 
-"""class MeetingStatus(str, enum.Enum)"""
-
-
 class MeetingStatus(enum.StrEnum):
     draft = "draft"
     open = "open"
@@ -40,8 +37,6 @@ class Member(Base):
     email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
-
-    votes: Mapped[list[Vote]] = relationship(back_populates="member")
 
 
 class Meeting(Base):
@@ -59,9 +54,17 @@ class Meeting(Base):
     winner_nomination_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
-    nominations: Mapped[list[Nomination]] = relationship(
-        back_populates="meeting", cascade="all, delete-orphan"
-    )
+
+class Vote(Base):
+    """Определён раньше Nomination, чтобы аннотация list[Vote] не была опережающей ссылкой."""
+
+    __tablename__ = "votes"
+    __table_args__ = (UniqueConstraint("nomination_id", "member_id", name="uq_vote_member"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    nomination_id: Mapped[int] = mapped_column(ForeignKey("nominations.id", ondelete="CASCADE"))
+    member_id: Mapped[int] = mapped_column(ForeignKey("members.id", ondelete="CASCADE"))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
 class Nomination(Base):
@@ -82,20 +85,5 @@ class Nomination(Base):
     proposed_by: Mapped[int] = mapped_column(ForeignKey("members.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)  # тай-брейк R9
 
-    meeting: Mapped[Meeting] = relationship(back_populates="nominations")
-    votes: Mapped[list[Vote]] = relationship(
-        back_populates="nomination", cascade="all, delete-orphan"
-    )
-
-
-class Vote(Base):
-    __tablename__ = "votes"
-    __table_args__ = (UniqueConstraint("nomination_id", "member_id", name="uq_vote_member"),)  # R4
-
-    id: Mapped[int] = mapped_column(primary_key=True)
-    nomination_id: Mapped[int] = mapped_column(ForeignKey("nominations.id", ondelete="CASCADE"))
-    member_id: Mapped[int] = mapped_column(ForeignKey("members.id", ondelete="CASCADE"))
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
-
-    nomination: Mapped[Nomination] = relationship(back_populates="votes")
-    member: Mapped[Member] = relationship(back_populates="votes")
+    # Единственная используемая связь: каскадное удаление голосов вместе с номинацией.
+    votes: Mapped[list[Vote]] = relationship(cascade="all, delete-orphan")
