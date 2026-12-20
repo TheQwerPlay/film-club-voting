@@ -9,7 +9,12 @@
 
 https://theqwerplay.github.io/film-club-voting/
 
-## Локальный запуск
+Образ публикуется в GitHub Container Registry при каждом изменении ветки `main`
+и доступен для скачивания **без авторизации**.
+
+    ghcr.io/theqwerplay/film-club-voting:latest
+
+Запуск:
 
 ```bash
 pip install -r requirements-dev.txt
