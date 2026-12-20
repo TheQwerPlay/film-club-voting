@@ -1,4 +1,4 @@
-# Film Club Voting API
+# Film Club Voting API/
 
 Лабораторная работа №6: серверное приложение с CI/CD.
 Тема 24 — «Голосование за фильм в киноклубе».
@@ -17,4 +17,6 @@ https://theqwerplay.github.io/film-club-voting/
 Запуск:
 
 ```bash
-docker run --rm -p 8000:8000 ghcr.io/theqwerplay/film-club-voting:latest
+pip install -r requirements-dev.txt
+uvicorn app.main:app --reload      # http://127.0.0.1:8000/docs
+pytest
