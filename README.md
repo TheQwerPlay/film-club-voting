@@ -76,6 +76,15 @@ docker run --rm -p 8000:8000 -v filmclub-data:/data ghcr.io/theqwerplay/film-clu
 ### Вариант 2 — сборка из исходников
 
 ```bash
+docker build -t film-club-voting .
+docker run --rm -p 8000:8000 -v filmclub-data:/data film-club-voting
+curl http://127.0.0.1:8000/health
+```
+
+### Вариант 3 — запуск для разработки
+
+```bash
 pip install -r requirements-dev.txt
-uvicorn app.main:app --reload      # http://127.0.0.1:8000/docs
+uvicorn app.main:app --reload   # http://127.0.0.1:8000/docs
 pytest
+```
